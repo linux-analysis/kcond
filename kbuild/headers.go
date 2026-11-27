@@ -5,9 +5,11 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/linux-analysis/kcond"
+	"github.com/linux-analysis/kcond/kernel"
 	"github.com/linux-analysis/kcond/source"
 )
 
@@ -15,7 +17,8 @@ import (
 // header is looked up when first asked about, in fsys; mu guards the
 // lookups, so Lookup, Module and Define are safe for concurrent use.
 // conds holds the condition of each header looked up, nil for one found
-// unlisted, and parts its condition in C and in assembly units;
+// unlisted, elsewhere the headers found not built (see header), and parts
+// a header's condition in C and in assembly units;
 // includers holds the #include edges into the headers looked up, which
 // the crawl's own edges into .c, .S and Rust files complete. roots finds
 // the files <...> names in the build's include directories, and included
@@ -27,6 +30,7 @@ type headerIndex struct {
 	fsys      fs.FS
 	mu        sync.Mutex
 	conds     map[string]*kcond.Expr
+	elsewhere map[string]bool
 	parts     map[string][2]*kcond.Expr
 	includers map[string][]edge
 	roots     *includeRoots
@@ -195,7 +199,9 @@ func (r *Result) indexFlags() {
 // otherwise, and a header an -include flag names is included by the
 // object's source, or by every one for the flags of LINUXINCLUDE. An
 // includer that is not built, or that no Makefile lists, adds nothing, as
-// for an included .c file. A header no listed file includes is unlisted.
+// for an included .c file. A header no listed file includes is unlisted,
+// and one under include/ that only files the build never compiles
+// include, as arm64's sources include/kvm/arm_pmu.h, is not built.
 func (r *Result) Lookup(p string) (*kcond.Expr, Status) {
 	r.lazy.mu.Lock()
 	defer r.lazy.mu.Unlock()
@@ -205,10 +211,19 @@ func (r *Result) Lookup(p string) (*kcond.Expr, Status) {
 // header looks a header up (see Lookup), memoizing the result in headers
 // and includers. The includers are scanned a level at a time: the files
 // including the header, then those including them. A header reached from
-// no built source stays unlisted rather than not built. The C and the
-// assembly units are kept apart, so that the __ASSEMBLY__ guards of the
-// directives resolve.
+// no built source is not built when files the build never compiles
+// include it, a source of that status or a file of another architecture,
+// and no file of unknown condition does, an unlisted source or a header
+// nothing includes; it stays unlisted otherwise. The C and the assembly
+// units are kept apart, so that the __ASSEMBLY__ guards of the directives
+// resolve.
+// shortcut: only a header under include/ is found not built, as the
+// includers of a private one through an object's -I directory are not
+// found (see targets); follow those first if private headers matter.
 func (r *Result) header(p string) (*kcond.Expr, Status) {
+	if r.lazy.elsewhere[p] {
+		return nil, NotBuilt
+	}
 	if e, ok := r.lazy.conds[p]; ok {
 		if e == nil {
 			return nil, Unlisted
@@ -229,22 +244,34 @@ func (r *Result) header(p string) (*kcond.Expr, Status) {
 	roots[0], roots[1] = map[string]*kcond.Expr{}, map[string]*kcond.Expr{}
 	edges := map[string][]edge{}
 	scanned := map[string]bool{p: true}
+	var next map[string]bool
+	// elsewhere: a file the build never compiles reads p; open: a file
+	// of unknown condition does.
+	var elsewhere, open bool
 	// includer records that f includes h under cond: a header to scan
 	// next, or a root.
-	var next map[string]bool
 	includer := func(h, f string, cond *kcond.Expr) {
 		edges[h] = append(edges[h], edge{f, cond})
 		if path.Ext(f) != ".h" {
-			if e, st := r.lookup(f); st == Built {
+			switch e, st := r.lookup(f); st {
+			case Built:
 				unit := 0
 				if path.Ext(f) == ".S" {
 					unit = 1
 				}
 				roots[unit][f] = e
+			case NotBuilt:
+				elsewhere = true
+			default:
+				open = true
 			}
 		} else if parts, ok := r.lazy.parts[f]; ok {
 			roots[0][f], roots[1][f] = parts[0], parts[1]
-		} else if _, done := r.lazy.conds[f]; !done && !scanned[f] {
+		} else if r.lazy.elsewhere[f] {
+			elsewhere = true
+		} else if !scanned[f] {
+			// One found unlisted before is scanned again, for the ends
+			// of its own includers.
 			scanned[f] = true
 			next[f] = true
 		}
@@ -304,6 +331,21 @@ func (r *Result) header(p string) (*kcond.Expr, Status) {
 	}
 	if c, ok := r.lazy.conds[p]; ok {
 		return c, Built
+	}
+	// A header nothing includes ends the scan: another architecture's is
+	// compiled there, any other by files unknown.
+	for h := range scanned {
+		if h != p && len(edges[h]) == 0 {
+			if a := kernel.PathArch(h); a != "" && a != r.Arch {
+				elsewhere = true
+			} else {
+				open = true
+			}
+		}
+	}
+	if elsewhere && !open && strings.HasPrefix(p, "include/") {
+		r.lazy.elsewhere[p] = true
+		return nil, NotBuilt
 	}
 	r.lazy.conds[p] = nil
 	return nil, Unlisted

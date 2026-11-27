@@ -262,7 +262,7 @@ func (b Build) term(fc FileCond) (*kcond.Expr, ArchVerdict) {
 	if b.Values == nil || (b.Kbuild == nil && !fc.Header) {
 		return nil, ArchMaybe
 	}
-	if fc.Header && fc.found != kbuild.Built {
+	if fc.Header && fc.found == kbuild.Unlisted {
 		e := Term(FileCond{File: fc.File, Status: StatusHeader, Region: fc.region})
 		switch {
 		case IsUnknown(e):

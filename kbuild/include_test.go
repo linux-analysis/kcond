@@ -552,7 +552,13 @@ func TestHeaders(t *testing.T) {
 		// includes tools.h, an unlisted source odd.h.
 		"drivers/foo/orphan.h": "",
 		"drivers/foo/tools.h":  "", "tools/t.c": "#include \"../drivers/foo/tools.h\"\n",
-		"drivers/foo/odd.h": "", "drivers/foo/unlisted.c": "#include \"odd.h\"\n#include \"foo.h\"\n",
+		"drivers/foo/odd.h": "", "drivers/foo/unlisted.c": "#include \"odd.h\"\n#include \"foo.h\"\n#include <linux/both.h>\n",
+		// Only arm64 reads kvm.h, and vgic.h through its own kvm_host.h,
+		// which nothing x86 includes. both.h has the unlisted source too,
+		// and armonly.h is not under include/.
+		"arch/arm64/kvm/pmu.c":              "#include <kvm/kvm.h>\n#include <linux/both.h>\n#include \"../../../drivers/foo/armonly.h\"\n",
+		"arch/arm64/include/asm/kvm_host.h": "#include <kvm/vgic.h>\n",
+		"include/kvm/kvm.h":                 "", "include/kvm/vgic.h": "", "include/linux/both.h": "", "drivers/foo/armonly.h": "",
 		// Public headers: pub.h includes pub2.h; gen.h is generic-y, man.h
 		// mandatory-y without an x86 header, own.h mandatory-y shadowed by
 		// x86's own; u.h is uapi; asmh.h includes conly.h for C units
@@ -603,9 +609,20 @@ func TestHeaders(t *testing.T) {
 		"include/linux/conly2.h":       "false",
 		"include/linux/kconfig.h":      "true",
 	})
-	for _, p := range []string{"drivers/foo/orphan.h", "drivers/foo/tools.h", "drivers/foo/odd.h", "include/asm-generic/own.h"} {
+	for _, p := range []string{"drivers/foo/orphan.h", "drivers/foo/tools.h", "drivers/foo/odd.h", "include/asm-generic/own.h",
+		"include/linux/both.h", "drivers/foo/armonly.h"} {
 		if _, st := r.Lookup(p); st != Unlisted {
 			t.Errorf("%s: %v, want Unlisted", p, st)
+		}
+	}
+	// A header under include/ that only another architecture reads is not
+	// built, asked first or after the header that includes it.
+	if _, st := r.Lookup("arch/arm64/include/asm/kvm_host.h"); st != Unlisted {
+		t.Errorf("arm64's kvm_host.h: %v, want Unlisted", st)
+	}
+	for _, p := range []string{"include/kvm/kvm.h", "include/kvm/vgic.h", "include/kvm/kvm.h"} {
+		if _, st := r.Lookup(p); st != NotBuilt {
+			t.Errorf("%s: %v, want NotBuilt", p, st)
 		}
 	}
 	// A header is built into a module where the sources including it are.

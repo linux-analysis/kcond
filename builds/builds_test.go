@@ -34,6 +34,7 @@ config 64BIT
 `,
 		"arch/arm64/Makefile":        "core-y += arch/arm64/kernel/\n",
 		"arch/arm64/kernel/Makefile": "obj-y += cpu.o\n",
+		"arch/arm64/kernel/cpu.c":    "#include <kvm/arm.h>\n",
 		"arch/arm64/Kconfig": `
 config ARM64
 	def_bool y
@@ -113,9 +114,9 @@ config DEAD
 		fsys[name] = &fstest.MapFile{Data: []byte(strings.TrimLeft(content, "\n"))}
 	}
 	for _, src := range []string{"arch/x86/kernel/entry_32.S", "arch/x86/kernel/entry_64.S", "arch/x86/kernel/setup.c",
-		"arch/x86/entry/vdso/vclock.c", "arch/arm64/kernel/cpu.c", "arch/s390/kernel/setup.c", "arch/mips/kernel/setup.c",
+		"arch/x86/entry/vdso/vclock.c", "arch/s390/kernel/setup.c", "arch/mips/kernel/setup.c",
 		"drivers/core.c", "drivers/page.c", "drivers/msm.h", "drivers/wifi.c", "drivers/forced.c", "drivers/new.c",
-		"drivers/dead.c", "drivers/qcom.c", "include/linux/wifi.h"} {
+		"drivers/dead.c", "drivers/qcom.c", "include/linux/wifi.h", "include/kvm/arm.h"} {
 		fsys[src] = &fstest.MapFile{}
 	}
 	return fsys
@@ -217,8 +218,8 @@ func TestFileArches(t *testing.T) {
 		"drivers/core.c": "true", "drivers/msm.c": "true", "drivers/wifi.c": "true", "drivers/forced.c": "true",
 		"drivers/new.c": "true", "drivers/dead.c": "true", "arch/x86/kernel/entry_32.S": "true",
 		"arch/x86/entry/vdso/vclock.c": "true", "arch/arm64/kernel/cpu.c": "true", "arch/mips/kernel/setup.c": "true",
-		"include/linux/wifi.h": "CONFIG_WIFI",
-		"drivers/page.c":       `"PAGE_SIZE < 8192"`, "include/linux/big.h": `"PAGE_SIZE > 4096"`,
+		"include/linux/wifi.h": "CONFIG_WIFI", "include/kvm/arm.h": "true",
+		"drivers/page.c": `"PAGE_SIZE < 8192"`, "include/linux/big.h": `"PAGE_SIZE > 4096"`,
 	})
 	for _, tc := range []struct {
 		path, arches, unknown, always string
@@ -238,6 +239,8 @@ func TestFileArches(t *testing.T) {
 		{"arch/arm64/kernel/cpu.c", "arm64", "", "arm64"},
 		{"arch/mips/kernel/setup.c", "", "", ""},
 		{"include/linux/wifi.h", "x86,arm64", "", ""},
+		// Only arm64 code includes the header: the others do not build it.
+		{"include/kvm/arm.h", "arm64", "", "arm64"},
 		// x86 and s390 have 4 KiB pages, arm64 a choice.
 		{"drivers/page.c", "x86,arm64,s390", "", "x86,s390"},
 		// A header whose changed lines no unit compiles is not built.

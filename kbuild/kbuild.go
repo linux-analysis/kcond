@@ -332,7 +332,7 @@ func Crawl(fsys fs.FS, opts Options) (*Result, error) {
 	pre := map[string]string{"srctree": ".", "objtree": ".", "SRCARCH": arch, "ARCH": arch}
 	r := &Result{Arch: arch, Files: map[string]*kcond.Expr{}, reached: map[string]bool{},
 		makes: map[string]bool{}, compiled: map[string][]compilation{}, subdirFlags: map[string][2][]flag{},
-		lazy: headerIndex{fsys: fsys, conds: map[string]*kcond.Expr{}, parts: map[string][2]*kcond.Expr{}, includers: map[string][]edge{}}}
+		lazy: headerIndex{fsys: fsys, conds: map[string]*kcond.Expr{}, elsewhere: map[string]bool{}, parts: map[string][2]*kcond.Expr{}, includers: map[string][]edge{}}}
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() && (d.Name() == "Makefile" || d.Name() == "Kbuild") {
 			r.makes[path.Dir(p)] = true

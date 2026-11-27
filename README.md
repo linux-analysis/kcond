@@ -66,7 +66,10 @@ directories and the `asm-generic` headers the `generic-y` and
 a file no Makefile names adds nothing. A header no listed file includes,
 as a uapi header only userspace reads, or one only generated sources,
 linker scripts or boot code read, is a `header`, whose condition is its
-region when that names a `CONFIG_` option and unknown otherwise. A file
+region when that names a `CONFIG_` option and unknown otherwise. A
+header under `include/` that only files the build never compiles
+include is `not built`, as `include/kvm/arm_pmu.h` on x86, which only
+arm64's KVM reads. A file
 of unknown condition, as such a header or a source no Makefile lists, is
 the atom `"unknown(PATH)"` in a condition: no `.config` decides it, so
 `"unknown(lib/c.c)" || CONFIG_A` applies with `CONFIG_A` and is unknown
