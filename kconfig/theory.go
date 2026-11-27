@@ -374,50 +374,124 @@ func (th Theory) Live(e *kcond.Expr) *kcond.Expr {
 // the OR: Kconfig lets an option be on only with the options it depends on
 // or selects, so CONFIG_JFFS2_FS || CONFIG_MTD is CONFIG_MTD, and so is
 // (CONFIG_JFFS2_FS && CONFIG_X) || CONFIG_MTD or CONFIG_JFFS2_FS=m ||
-// CONFIG_MTD. A tested value, CONFIG_MTD=y, is not what the option implies
-// and absorbs nothing; a dropped term no longer absorbs, so that two
-// options requiring each other keep one.
+// CONFIG_MTD. A term of several options absorbs the same way a term that
+// has them all on (see on): (CONFIG_SND && CONFIG_SND_SOC) ||
+// CONFIG_SND_SOC_WM8731 is CONFIG_SND && CONFIG_SND_SOC. A tested value,
+// CONFIG_MTD=y, is not what the option implies and absorbs nothing; a
+// dropped term no longer absorbs, so that two terms implying each other
+// keep one. A term also absorbs the alternatives of an OR inside another
+// term, read with what that OR is ANDed with, as kcond.Or factors a test
+// its terms share out of them; and an OR ANDed with terms that have one of
+// its own on holds with them, and goes.
 func (th Theory) shorten(e *kcond.Expr) *kcond.Expr {
+	return th.shortenIn(e, nil, nil)
+}
+
+// shortenIn is shorten for e ANDed with terms that have the tests under
+// on, in an OR whose other terms absorb with the names of absorbers.
+func (th Theory) shortenIn(e *kcond.Expr, under map[string]bool, absorbers [][]string) *kcond.Expr {
 	if e == nil || e.Op == kcond.OpVar || e.Op == kcond.OpConst {
 		return e
 	}
-	args := make([]*kcond.Expr, 0, len(e.Args))
-	for _, a := range e.Args {
-		args = append(args, th.shorten(a))
+	if e.Op == kcond.OpNot {
+		return rebuild(e, []*kcond.Expr{th.shorten(e.Args[0])})
 	}
-	if e.Op != kcond.OpOr {
+	args := make([]*kcond.Expr, 0, len(e.Args))
+	if e.Op == kcond.OpAnd {
+		for i, a := range e.Args {
+			if a.Op != kcond.OpVar {
+				on := map[string]bool{}
+				maps.Copy(on, under)
+				for j, b := range e.Args {
+					if j != i {
+						maps.Copy(on, th.on(b))
+					}
+				}
+				a = th.shortenIn(a, on, absorbers)
+			}
+			args = append(args, a)
+		}
 		return rebuild(e, args)
 	}
-	plain := map[string]bool{} // the options the OR tests enabled
-	for _, a := range args {
-		if a.Op == kcond.OpVar && a.State == kcond.Enabled {
-			plain[a.Name] = true
+	// The terms of e absorb after those around it: a term by the names it
+	// tests enabled when it tests nothing else, nil otherwise, and while
+	// it is read or once it is dropped.
+	outer := len(absorbers)
+	absorbers = slices.Clone(absorbers)
+	for _, a := range e.Args {
+		vars := []*kcond.Expr{a}
+		if a.Op == kcond.OpAnd {
+			vars = a.Args
 		}
-	}
-	implied := func(t *kcond.Expr) bool {
-		vars := []*kcond.Expr{t}
-		if t.Op == kcond.OpAnd {
-			vars = t.Args
-		}
-		for _, v := range vars {
-			if v.Op != kcond.OpVar || !kcond.IsSymbol(v.Name) {
-				continue
+		var names []string
+		if !slices.ContainsFunc(vars, func(v *kcond.Expr) bool { return v.Op != kcond.OpVar || v.State != kcond.Enabled }) {
+			for _, v := range vars {
+				names = append(names, v.Name)
 			}
-			if on := append(th.Values.Requires(v.Name), th.Values.Selects(v.Name)...); slices.ContainsFunc(on, func(n string) bool { return plain[n] }) {
-				return true
+			// What e is ANDed with has this term on, so e holds there:
+			// (CONFIG_OF || CONFIG_USB_SUPPORT) && CONFIG_TYPEC is
+			// CONFIG_TYPEC.
+			if covers(under, names) {
+				return kcond.Const(true)
 			}
 		}
-		return false
+		absorbers = append(absorbers, names)
 	}
-	out := make([]*kcond.Expr, 0, len(args))
-	for _, t := range args {
-		if implied(t) {
-			delete(plain, t.Name)
+	for i, t := range e.Args {
+		names := absorbers[outer+i]
+		absorbers[outer+i] = nil
+		t = th.shortenIn(t, under, absorbers)
+		on := th.on(t)
+		maps.Copy(on, under)
+		if slices.ContainsFunc(absorbers, func(ns []string) bool { return ns != nil && covers(on, ns) }) {
 			continue
 		}
-		out = append(out, t)
+		absorbers[outer+i] = names
+		args = append(args, t)
 	}
-	return rebuild(e, out)
+	return rebuild(e, args)
+}
+
+// covers reports whether set has each of names.
+func covers(set map[string]bool, names []string) bool {
+	for _, n := range names {
+		if !set[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// on returns the tests that hold wherever e does: the options it tests,
+// at any value, with those they require and select, and its opaque atoms;
+// of an OR those every alternative has. A negation gives none.
+func (th Theory) on(e *kcond.Expr) map[string]bool {
+	set := map[string]bool{}
+	switch e.Op {
+	case kcond.OpVar:
+		set[e.Name] = true
+		if kcond.IsSymbol(e.Name) {
+			for _, n := range th.Values.Requires(e.Name) {
+				set[n] = true
+			}
+			for _, n := range th.Values.Selects(e.Name) {
+				set[n] = true
+			}
+		}
+	case kcond.OpAnd:
+		for _, a := range e.Args {
+			maps.Copy(set, th.on(a))
+		}
+	case kcond.OpOr:
+		for i, a := range e.Args {
+			if s := th.on(a); i == 0 {
+				set = s
+			} else {
+				maps.DeleteFunc(set, func(n string, _ bool) bool { return !s[n] })
+			}
+		}
+	}
+	return set
 }
 
 // rebuild is e with args for its arguments, e itself when they are its.

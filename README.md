@@ -72,7 +72,11 @@ the atom `"unknown(PATH)"` in a condition: no `.config` decides it, so
 `"unknown(lib/c.c)" || CONFIG_A` applies with `CONFIG_A` and is unknown
 without. An OR drops an option Kconfig lets on only with another of its
 terms: `CONFIG_JFFS2_FS || CONFIG_MTD` is `CONFIG_MTD`, as JFFS2 depends
-on MTD.
+on MTD, and the codec drivers that include `include/sound/soc.h` all go
+into `CONFIG_SND && CONFIG_SND_SOC`, which each of them requires. An OR
+that the options ANDed with it already settle goes the same way:
+`(CONFIG_OF || CONFIG_PCI || CONFIG_USB_SUPPORT) && CONFIG_USB_XHCI_HCD`
+is `CONFIG_USB_XHCI_HCD`.
 
 An object `obj-y` lists is linked only where its directory is entered
 through `obj-y` too, so under `obj-$(CONFIG_X) += dir/` it needs

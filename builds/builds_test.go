@@ -542,6 +542,24 @@ func TestBuildPlain(t *testing.T) {
 		"CONFIG_NEW && (CONFIG_WIFI || CONFIG_WIFI_USB)":    "CONFIG_NEW && CONFIG_WIFI",
 		"CONFIG_WIFI=y || CONFIG_WIFI_USB":                  "CONFIG_WIFI=y || CONFIG_WIFI_USB",
 		"CONFIG_WIFI_LEDS || CONFIG_WIFI_USB":               "CONFIG_WIFI_LEDS || CONFIG_WIFI_USB",
+		// A term of several options drops one that has them all on:
+		// WIFI_USB_LEDS depends on both, WIFI_DRIVER depends on X86 and
+		// selects WIFI, and each of the two LED drivers needs WIFI_LEDS,
+		// which needs WIFI. WIFI_USB does not need NEW, and WIFI=y is not
+		// implied.
+		"(CONFIG_WIFI && CONFIG_WIFI_LEDS) || CONFIG_WIFI_USB_LEDS":                                             "CONFIG_WIFI && CONFIG_WIFI_LEDS",
+		"(CONFIG_WIFI && CONFIG_X86) || CONFIG_WIFI_DRIVER":                                                     "CONFIG_WIFI && CONFIG_X86",
+		"(CONFIG_WIFI && CONFIG_WIFI_LEDS) || ((CONFIG_WIFI_LED_DRIVER || CONFIG_WIFI_USB_LEDS) && CONFIG_NEW)": "CONFIG_WIFI && CONFIG_WIFI_LEDS",
+		`("defined(X)" && CONFIG_WIFI) || ("defined(X)" && CONFIG_WIFI_USB)`:                                    `"defined(X)" && CONFIG_WIFI`,
+		"(CONFIG_NEW && CONFIG_WIFI) || CONFIG_WIFI_USB":                                                        "(CONFIG_NEW && CONFIG_WIFI) || CONFIG_WIFI_USB",
+		// An OR goes where a term it is ANDed with has one of its own on.
+		"(CONFIG_FORCED || CONFIG_WIFI) && CONFIG_WIFI_USB": "CONFIG_WIFI_USB",
+		"(CONFIG_FORCED || CONFIG_NEW) && CONFIG_WIFI_USB":  "(CONFIG_FORCED || CONFIG_NEW) && CONFIG_WIFI_USB",
+		// A term absorbs inside another term, which the OR has made of
+		// the two that test NEW: WIFI_USB_LEDS with NEW has all three on.
+		"(CONFIG_NEW && CONFIG_FORCED) || (CONFIG_NEW && CONFIG_WIFI_USB_LEDS) || (CONFIG_WIFI && CONFIG_WIFI_LEDS)": "(CONFIG_FORCED && CONFIG_NEW) || (CONFIG_WIFI && CONFIG_WIFI_LEDS)",
+		"(CONFIG_NEW && CONFIG_FORCED) || (CONFIG_NEW && CONFIG_WIFI_USB) || (CONFIG_NEW && CONFIG_WIFI)":            "(CONFIG_FORCED || CONFIG_WIFI) && CONFIG_NEW",
+		"(CONFIG_WIFI=y && CONFIG_WIFI_LEDS) || CONFIG_WIFI_USB_LEDS":                                                "(CONFIG_WIFI=y && CONFIG_WIFI_LEDS) || CONFIG_WIFI_USB_LEDS",
 	} {
 		if got := x86.Plain(p(t, in)).String(); got != want {
 			t.Errorf("Plain(%s) = %s, want %s", in, got, want)
