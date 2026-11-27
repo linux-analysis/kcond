@@ -594,6 +594,9 @@ func diff(ctx context.Context, o opts, args []string, out io.Writer) error {
 			if r.Verdict != "" {
 				line += "\t" + r.Verdict
 			}
+			if r.ByHeader {
+				line += " (header)"
+			}
 			if build == "" {
 				line += "\t" + r.Label
 			}

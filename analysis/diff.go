@@ -29,7 +29,11 @@ type FileResult struct {
 	Unknown   []string          `json:"unknown_arches"`
 }
 
-// CommitResult is what Diff reports for one commit.
+// CommitResult is what Diff reports for one commit. ByHeader tells that
+// the commit applies through header lines alone: it changes no source, or
+// none that applies on its own. Such lines are compiled wherever the
+// files including the header are, which says less of the change than a
+// source's condition does.
 type CommitResult struct {
 	Commit    string       `json:"commit"`
 	Files     []FileResult `json:"files"`
@@ -37,6 +41,7 @@ type CommitResult struct {
 	Label     string       `json:"label"`
 	Arches    []string     `json:"arches"`
 	Verdict   string       `json:"verdict,omitempty"`
+	ByHeader  bool         `json:"by_header,omitempty"`
 }
 
 // Diff reads the commits args name (see Walk): the kernel files each one
@@ -97,7 +102,7 @@ func Diff(ctx context.Context, dir string, args []string, o Options) ([]CommitRe
 	results := make([]CommitResult, 0, len(commits))
 	for i, c := range commits {
 		r := CommitResult{Commit: c.Hash, Files: []FileResult{}}
-		var terms []*kcond.Expr
+		var terms, sources []*kcond.Expr // of the files that count, and of those that are not headers
 		var fas []builds.FileArches
 		for j, ch := range changes[i] {
 			res := found[0]
@@ -127,7 +132,11 @@ func Diff(ctx context.Context, dir string, args []string, o Options) ([]CommitRe
 			}
 			r.Files = append(r.Files, c)
 			if counted[i][j] {
-				terms = append(terms, builds.Term(res.Counted(build)))
+				t := builds.Term(res.Counted(build))
+				terms = append(terms, t)
+				if !ch.Header {
+					sources = append(sources, t)
+				}
 				fas = append(fas, res.CountedArches())
 			}
 		}
@@ -143,7 +152,9 @@ func Diff(ctx context.Context, dir string, args []string, o Options) ([]CommitRe
 		}
 		r.Condition, r.Label, r.Arches = e.String(), sum.Label, sum.Arches
 		if o.Config != nil {
-			r.Verdict = change.VerdictName(e.Eval(o.Config))
+			v := e.Eval(o.Config)
+			r.Verdict = change.VerdictName(v)
+			r.ByHeader = v == kcond.True && kcond.Or(sources...).Eval(o.Config) != kcond.True
 		}
 		results = append(results, r)
 	}

@@ -963,6 +963,14 @@ func TestSearchHeader(t *testing.T) {
 	if out, code := capture(t, "--tree", dir, "diff", h, "--where", "CONFIG_A"); code != 2 {
 		t.Errorf("diff --where = %q, %d; want a usage error", out, code)
 	}
+	// A commit that changes headers only applies through them.
+	cfg := filepath.Join(t.TempDir(), ".config")
+	if err := os.WriteFile(cfg, []byte("# Linux/x86 6.12.0 Kernel Configuration\nCONFIG_X86_64=y\nCONFIG_A=y\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := capture(t, "--tree", dir, "--config", cfg, "diff", h); code != 0 || !strings.HasPrefix(out, h+"\tapplies (header)\tCONFIG_A\n") {
+		t.Errorf("diff --config = %q, %d; want applies (header)", out, code)
+	}
 }
 
 // Next to a source, a header counts only through its changed lines under
@@ -1028,8 +1036,25 @@ func TestSearchHeaderNextToSource(t *testing.T) {
 	if err := os.WriteFile(cfg, []byte("# Linux/x86 6.12.0 Kernel Configuration\nCONFIG_X86_64=y\nCONFIG_MODULES=y\nCONFIG_A=y\n# CONFIG_B is not set\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, code := capture(t, "--tree", dir, "--config", cfg, "diff", h); code != 0 || !strings.HasPrefix(out, h+"\tapplies\tCONFIG_A || CONFIG_B\n") {
-		t.Fatalf("diff = %q, %d; want applies under CONFIG_A", out, code)
+	// The source is off and the header's line on: the verdict rests on
+	// the header, which the text marks and JSON tells apart.
+	if out, code := capture(t, "--tree", dir, "--config", cfg, "diff", h); code != 0 || !strings.HasPrefix(out, h+"\tapplies (header)\tCONFIG_A || CONFIG_B\n") {
+		t.Fatalf("diff = %q, %d; want applies (header) under CONFIG_A", out, code)
+	}
+	if out, code := capture(t, "--tree", dir, "--config", cfg, "--json", "diff", h); code != 0 ||
+		!strings.Contains(out, `"verdict": "applies"`) || !strings.Contains(out, `"by_header": true`) {
+		t.Errorf("diff --json = %q, %d; want the verdict applies and by_header", out, code)
+	}
+	if out, code := capture(t, "--tree", dir, "--config", cfg, "-q", "diff", h); code != 0 {
+		t.Errorf("diff -q = %q, %d; want 0, as the commit applies", out, code)
+	}
+	// With the source on too the verdict is the source's.
+	both := filepath.Join(t.TempDir(), ".config")
+	if err := os.WriteFile(both, []byte("# Linux/x86 6.12.0 Kernel Configuration\nCONFIG_X86_64=y\nCONFIG_MODULES=y\nCONFIG_A=y\nCONFIG_B=y\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := capture(t, "--tree", dir, "--config", both, "diff", h); code != 0 || !strings.HasPrefix(out, h+"\tapplies\tCONFIG_A || CONFIG_B\n") {
+		t.Errorf("diff with CONFIG_B = %q, %d; want a plain applies", out, code)
 	}
 	if out, code := capture(t, "--tree", dir, "--config", cfg, "search", h); code != 0 || out != h+"\tinclude/linux/x.h\tCONFIG_A\n" {
 		t.Errorf("search --config = %q, %d; want the header's line, as diff says", out, code)

@@ -115,6 +115,14 @@ bonding driver's `CONFIG_BONDING` decides, not the drivers that include
     26cc5063e3c2a5d14f42fe623c9567bd1499fb19	applies	CONFIG_EXT4_FS
     ...
 
+A verdict that rests on header lines alone, of a commit that changes no
+source or none that applies, reads `applies (header)`, and JSON keeps
+`"verdict": "applies"` with `"by_header": true`. The lines are compiled
+into the kernel through the files that include the header, which changes
+it less often than a changed source does: a new declaration, or a stub
+under `#else`, is compiled wherever the header is read and used nowhere
+yet.
+
 A range lists its commits oldest first and reads the Makefiles at its
 end; the 815 commits of v6.12.1..v6.12.2 take about 10 seconds with
 `--config` and 40 reading every build, the public headers they change
