@@ -37,6 +37,8 @@ func TestParseIf(t *testing.T) {
 		// Arch macros and the word size stand for their Kconfig symbols.
 		{"defined(__i386__) && !defined(__arch_um__)", "!CONFIG_UML && CONFIG_X86_32"},
 		{"defined(__x86_64__)", "CONFIG_X86_64"},
+		{"defined(__aarch64__) || defined(__powerpc64__)", "CONFIG_ARM64 || CONFIG_PPC64"},
+		{"!defined(__s390x__) && defined(__riscv)", "CONFIG_RISCV && !CONFIG_S390"},
 		{"BITS_PER_LONG == 32", "!CONFIG_64BIT"},
 		{"BITS_PER_LONG > 32", "CONFIG_64BIT"},
 		{"64 == BITS_PER_LONG", "CONFIG_64BIT"},
@@ -77,6 +79,7 @@ func TestParseIfMixed(t *testing.T) {
 		{"defined(__i386__)", `("defined(__i386__)" && CONFIG_X86_64) || CONFIG_X86_32`},
 		{"defined(__x86_64__)", `!"defined(__i386__)" && CONFIG_X86_64`},
 		{"!defined(__arch_um__)", "!CONFIG_UML"},
+		{"defined(__aarch64__) || defined(__sparc__)", "CONFIG_ARM64 || CONFIG_SPARC"},
 		{"BITS_PER_LONG == 32", `"BITS_PER_LONG == 32" || !CONFIG_64BIT`},
 		{"BITS_PER_LONG > 32", `!"BITS_PER_LONG == 32" && CONFIG_64BIT`},
 		{"BITS_PER_LONG >= 32", "true"},

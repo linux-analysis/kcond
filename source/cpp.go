@@ -50,8 +50,16 @@ func assemblyMacro(name string) bool { return name == "__ASSEMBLY__" || name == 
 
 // archMacros are macros the compiler or an arch Makefile defines exactly
 // when a Kconfig symbol is set, in kernel code: __x86_64__ and __i386__
-// come with the x86 word size, -D__arch_um__ with user-mode Linux.
-var archMacros = map[string]string{"__x86_64__": "CONFIG_X86_64", "__i386__": "CONFIG_X86_32", "__arch_um__": "CONFIG_UML"}
+// come with the x86 word size, -D__arch_um__ with user-mode Linux, and the
+// others with their architecture.
+// shortcut: the other architectures' follow their symbol in any code,
+// though arm64 and powerpc64 compile a 32-bit vDSO with __arm__ and
+// without __powerpc64__; give them an atom as __i386__ has (see macro) if
+// a line under one of them matters there.
+var archMacros = map[string]string{"__x86_64__": "CONFIG_X86_64", "__i386__": "CONFIG_X86_32", "__arch_um__": "CONFIG_UML",
+	"__aarch64__": "CONFIG_ARM64", "__arm__": "CONFIG_ARM", "__powerpc__": "CONFIG_PPC", "__powerpc64__": "CONFIG_PPC64",
+	"__s390__": "CONFIG_S390", "__s390x__": "CONFIG_S390", "__riscv": "CONFIG_RISCV", "__loongarch__": "CONFIG_LOONGARCH",
+	"__sparc__": "CONFIG_SPARC", "__arch64__": "CONFIG_SPARC64", "__mips__": "CONFIG_MIPS"}
 
 // comparisons maps a C comparison operator to the results of cmp.Compare
 // for which it holds.
@@ -931,7 +939,7 @@ func macro(name string, code Code) *kcond.Expr {
 		return defined(name)
 	}
 	e := kcond.Var(s, kcond.Enabled)
-	if code.Kernel || name == "__arch_um__" {
+	if code.Kernel || name != "__i386__" && name != "__x86_64__" {
 		return e
 	}
 	i386 := kcond.Var("defined(__i386__)", kcond.Enabled)
