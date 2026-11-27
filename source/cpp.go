@@ -44,6 +44,14 @@ type Code struct {
 // AssemblyAtom stands for __ASSEMBLY__ where it is unknown (see Code).
 const AssemblyAtom = "defined(__ASSEMBLY__)"
 
+// I386Atom and Long32Atom stand, outside kernel code, for a line that an
+// x86-64 configuration compiles as 16- or 32-bit code, where __i386__ is
+// defined and a long has 32 bits (see macro and bitsPerLong).
+const (
+	I386Atom   = "defined(__i386__)"
+	Long32Atom = "BITS_PER_LONG == 32"
+)
+
 // assemblyMacro reports whether name is defined exactly in assembly files:
 // __ASSEMBLY__, or __ASSEMBLER__, which the compiler defines for them.
 func assemblyMacro(name string) bool { return name == "__ASSEMBLY__" || name == "__ASSEMBLER__" }
@@ -841,7 +849,7 @@ func (p *cparser) bitsPerLong(n *cnode) (*kcond.Expr, bool) {
 	holds := func(bits uint64) bool { return slices.Contains(results, sign*cmp.Compare(bits, v)) }
 	long64, long32 := kcond.Var("CONFIG_64BIT", kcond.Enabled), kcond.Not(kcond.Var("CONFIG_64BIT", kcond.Enabled))
 	if !p.code.Kernel {
-		atom := kcond.Var("BITS_PER_LONG == 32", kcond.Enabled)
+		atom := kcond.Var(Long32Atom, kcond.Enabled)
 		long64, long32 = kcond.And(long64, kcond.Not(atom)), kcond.Or(long32, atom)
 	}
 	switch at64, at32 := holds(64), holds(32); {
@@ -925,8 +933,8 @@ func PageSizeHolds(atom string, size uint64) (holds, ok bool) {
 // macro returns the condition under which macro name is defined, with
 // the arch macros mapped to their Kconfig symbols. Outside kernel code an
 // x86-64 configuration may also compile the line as 16- or 32-bit code,
-// where __i386__ is defined instead of __x86_64__: the atom
-// defined(__i386__) stands for that. __ASSEMBLY__ follows code.Assembly.
+// where __i386__ is defined instead of __x86_64__: I386Atom stands for
+// that. __ASSEMBLY__ follows code.Assembly.
 func macro(name string, code Code) *kcond.Expr {
 	if assemblyMacro(name) {
 		if code.Assembly == kcond.Unknown {
@@ -942,7 +950,7 @@ func macro(name string, code Code) *kcond.Expr {
 	if code.Kernel || name != "__i386__" && name != "__x86_64__" {
 		return e
 	}
-	i386 := kcond.Var("defined(__i386__)", kcond.Enabled)
+	i386 := kcond.Var(I386Atom, kcond.Enabled)
 	if name == "__i386__" {
 		return kcond.Or(e, kcond.And(kcond.Var("CONFIG_X86_64", kcond.Enabled), i386))
 	}

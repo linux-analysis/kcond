@@ -190,6 +190,35 @@ func TestHeaderSourceMacros(t *testing.T) {
 	}
 }
 
+// A header's line under #ifndef __i386__ or a test of BITS_PER_LONG keeps
+// the atom of 32-bit code only through the sources an x86-64
+// configuration may compile so, as a vDSO's: the sources compiled only
+// into the kernel have its word size.
+func TestHeaderMixedCode(t *testing.T) {
+	r := crawl(t, map[string]string{
+		"Makefile":              "LINUXINCLUDE := -I$(srctree)/include\ncore-y := kernel/ lib/vdso/\n",
+		"kernel/Makefile":       "obj-$(CONFIG_K) += a.o\n",
+		"kernel/a.c":            "#include <linux/both.h>\n#include <linux/konly.h>\n",
+		"lib/vdso/Makefile":     "obj-$(CONFIG_VDSO) += v.o\n",
+		"lib/vdso/v.c":          "#include <linux/both.h>\n#include <linux/vonly.h>\n",
+		"include/linux/both.h":  "",
+		"include/linux/konly.h": "",
+		"include/linux/vonly.h": "",
+	})
+	for _, c := range []struct{ path, e, want string }{
+		{"include/linux/konly.h", `!"defined(__i386__)" && CONFIG_X86_64`, `CONFIG_K && CONFIG_X86_64`},
+		{"include/linux/konly.h", `"BITS_PER_LONG == 32" || !CONFIG_64BIT`, `CONFIG_K && !CONFIG_64BIT`},
+		{"include/linux/konly.h", `"defined(__i386__)" && CONFIG_X86_64`, `"defined(__i386__)" && CONFIG_X86_64`},
+		{"include/linux/vonly.h", `!"defined(__i386__)" && CONFIG_X86_64`, `!"defined(__i386__)" && CONFIG_X86_64`},
+		{"include/linux/both.h", `!"defined(__i386__)" && CONFIG_X86_64`,
+			`(CONFIG_K && CONFIG_X86_64) || (CONFIG_VDSO && !"defined(__i386__)" && CONFIG_X86_64)`},
+	} {
+		if got := r.Macros(c.path, parse(t, c.e)); !equal(got, parse(t, c.want)) {
+			t.Errorf("Macros(%s, %s) = %s, want %s", c.path, c.e, got, c.want)
+		}
+	}
+}
+
 // countGreps is a grepTree that counts the greps for #defines (see
 // grepDefines).
 type countGreps struct {

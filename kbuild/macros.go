@@ -45,11 +45,16 @@ func (r *Result) Macros(p string, e *kcond.Expr) *kcond.Expr {
 // define them (see Includes.sourceDefined): e so read, under the condition
 // of p through the sources that define none of them, ORed with e under
 // that through those that do; e when the first adds nothing, as for a
-// header only those sources include.
+// header only those sources include. The atoms of code an x86-64
+// configuration compiles as 32-bit (see source.I386Atom) are read the same
+// way, false through the sources compiled only into the kernel (see
+// kernel.CodeOf), which have its word size.
 func (r *Result) sourceMacros(p string, e *kcond.Expr) *kcond.Expr {
-	undefined, definers := e, map[string]bool{}
+	undefined, definers, mixed := e, map[string]bool{}, false
 	for _, atom := range e.Opaque() {
-		if x, ok := definedName(atom); ok {
+		if atom == source.I386Atom || atom == source.Long32Atom {
+			undefined, mixed = kcond.With(undefined, atom, false), true
+		} else if x, ok := definedName(atom); ok {
 			if files := r.Includes.sourceDefined(r.lazy.fsys, x); files != nil {
 				undefined = kcond.With(undefined, atom, false)
 				for _, f := range files {
@@ -58,7 +63,7 @@ func (r *Result) sourceMacros(p string, e *kcond.Expr) *kcond.Expr {
 			}
 		}
 	}
-	if len(definers) == 0 {
+	if len(definers) == 0 && !mixed {
 		return e
 	}
 	nodes, k, many := r.reach(p)
@@ -71,7 +76,7 @@ func (r *Result) sourceMacros(p string, e *kcond.Expr) *kcond.Expr {
 	without, with := k, k
 	if !many {
 		without, with = r.fold(p, nodes, func(src string, c compilation) (*kcond.Expr, *kcond.Expr) {
-			if definers[src] {
+			if definers[src] || mixed && !kernel.CodeOf(src).Kernel {
 				return kcond.Const(false), c.cond
 			}
 			return c.cond, kcond.Const(false)
@@ -81,7 +86,11 @@ func (r *Result) sourceMacros(p string, e *kcond.Expr) *kcond.Expr {
 	if u.IsConst(false) {
 		return e
 	}
-	return kcond.Or(u, kcond.And(with, e))
+	rest := kcond.And(with, e)
+	if implies, ok := kcond.Implies(rest, u); ok && implies {
+		return u // e adds nothing where the macros may be defined
+	}
+	return kcond.Or(u, rest)
 }
 
 // resolve returns e, a condition of lines of file n, read in each way the
