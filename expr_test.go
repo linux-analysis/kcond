@@ -92,6 +92,23 @@ func TestParseRoundTrip(t *testing.T) {
 	}
 }
 
+func TestBrief(t *testing.T) {
+	or := "CONFIG_A || CONFIG_B || CONFIG_C || CONFIG_D"
+	for in, want := range map[string]string{
+		or:                                 "CONFIG_A || CONFIG_B || ... (2 more)",
+		"CONFIG_A || CONFIG_B || CONFIG_C": "CONFIG_A || CONFIG_B || CONFIG_C",
+		"!(" + or + ") && CONFIG_X":        "!(CONFIG_A || CONFIG_B || ... (2 more)) && CONFIG_X",
+	} {
+		e := mustParse(t, in)
+		if got := e.Brief(3); got != want {
+			t.Errorf("Parse(%q).Brief(3) = %q, want %q", in, got, want)
+		}
+		if got := e.Brief(0); got != e.String() {
+			t.Errorf("Parse(%q).Brief(0) = %q, want %q", in, got, e)
+		}
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	for _, in := range []string{
 		"",

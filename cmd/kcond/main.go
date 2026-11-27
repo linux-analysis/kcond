@@ -109,6 +109,7 @@ type opts struct {
 	where, arch, label       string // search filters
 	always, strict           bool
 	json, version, quiet     bool
+	full                     bool            // text output writes conditions whole
 	cfg                      *dotconfig.File // the --config file, read once
 	stderr                   io.Writer
 }
@@ -134,6 +135,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&o.build, "build", "", "one build only: "+strings.Join(kernel.ConfigBuilds, ", "))
 	fs.StringVar(&o.config, "config", "", "a kernel .config, plain or gzip-compressed")
 	fs.BoolVar(&o.json, "json", false, "print JSON")
+	fs.BoolVar(&o.full, "full", false, "print conditions whole as text too: a long OR is cut short there, not in JSON")
 	fs.BoolVar(&o.version, "version", false, "print the version and exit")
 	fs.BoolVar(&o.quiet, "q", false, "print nothing; exit 1 unless every condition or commit applies, or a search finds nothing")
 	fs.StringVar(&o.where, "where", "", "search: a changed line is built only where this condition holds")
@@ -415,6 +417,25 @@ func condText(e *kcond.Expr) string {
 	return e.String()
 }
 
+// maxAlternatives is how many alternatives of an OR text output writes
+// in full; a longer OR is cut short (see kcond.Expr.Brief).
+const maxAlternatives = 6
+
+// text is the condition cond as text output writes it: whole with --full,
+// as JSON always has it, and with its long ORs cut short otherwise, since
+// a header's condition names every driver that includes it.
+func (o opts) text(cond string) string {
+	// An OR of more alternatives has that many separators at least.
+	if o.full || strings.Count(cond, " || ") < maxAlternatives {
+		return cond
+	}
+	e, err := kcond.Parse(cond)
+	if err != nil {
+		return cond
+	}
+	return e.Brief(maxAlternatives)
+}
+
 // query is a file, or some of its lines, to ask about.
 type query struct {
 	path     string
@@ -554,7 +575,7 @@ func cond(ctx context.Context, o opts, args []string, out io.Writer) error {
 			if r.Lines != "" {
 				p += ":" + r.Lines
 			}
-			fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\t%s", p, r.Build, r.Status, r.Kbuild, r.Region, r.Condition)
+			fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\t%s", p, r.Build, r.Status, o.text(r.Kbuild), o.text(r.Region), o.text(r.Condition))
 			if r.Verdict != "" {
 				fmt.Fprintf(out, "\t%s", r.Verdict)
 			}
@@ -600,9 +621,9 @@ func diff(ctx context.Context, o opts, args []string, out io.Writer) error {
 			if build == "" {
 				line += "\t" + r.Label
 			}
-			fmt.Fprintf(out, "%s\t%s\n", line, r.Condition)
+			fmt.Fprintf(out, "%s\t%s\n", line, o.text(r.Condition))
 			for _, c := range r.Files {
-				fmt.Fprintf(out, "  %s\t%s\t%s\tregion %s", c.Path, c.Status, c.Kbuild, c.Region)
+				fmt.Fprintf(out, "  %s\t%s\t%s\tregion %s", c.Path, c.Status, o.text(c.Kbuild), o.text(c.Region))
 				if build == "" {
 					fmt.Fprintf(out, "\tarches %s", strings.Join(c.Arches, ","))
 				}
@@ -882,7 +903,7 @@ func files(ctx context.Context, o opts, dirs []string, out io.Writer) error {
 	}
 	return print(out, o, rows, func() {
 		for _, r := range rows {
-			fmt.Fprintf(out, "%s\t%s\n", r.Path, r.Condition)
+			fmt.Fprintf(out, "%s\t%s\n", r.Path, o.text(r.Condition))
 		}
 	})
 }
@@ -1003,7 +1024,7 @@ func search(ctx context.Context, o opts, args []string, out io.Writer) error {
 	}
 	return print(out, o, matches, func() {
 		for _, m := range matches {
-			fmt.Fprintf(out, "%s\t%s\t%s\n", m.Commit, m.Path, m.Condition)
+			fmt.Fprintf(out, "%s\t%s\t%s\n", m.Commit, m.Path, o.text(m.Condition))
 		}
 	})
 }

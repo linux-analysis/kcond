@@ -763,6 +763,52 @@ func TestFiles(t *testing.T) {
 	}
 }
 
+// Text output cuts an OR of more than six alternatives short after its
+// first five, at any depth; --full and --json have it whole.
+func TestLongOr(t *testing.T) {
+	seven := "CONFIG_M1 || CONFIG_M2 || CONFIG_M3 || CONFIG_M4 || CONFIG_M5 || CONFIG_M6 || CONFIG_M7"
+	cut := "CONFIG_M1 || CONFIG_M2 || CONFIG_M3 || CONFIG_M4 || CONFIG_M5 || ... (2 more)"
+	six := "CONFIG_M1 || CONFIG_M2 || CONFIG_M3 || CONFIG_M4 || CONFIG_M5 || CONFIG_M6"
+	nested := "(CONFIG_M1 || CONFIG_M2 || CONFIG_M3) && (CONFIG_M4 || CONFIG_M5 || CONFIG_M6) && (CONFIG_M7 || CONFIG_M8 || CONFIG_M9)"
+	for in, want := range map[string]string{
+		seven:                         cut,
+		six:                           six,
+		nested:                        nested,
+		"(" + seven + ") && CONFIG_X": "(" + cut + ") && CONFIG_X",
+		"!(" + seven + ")":            "!(" + cut + ")",
+		`"unknown(a || b)"`:           `"unknown(a || b)"`,
+	} {
+		if got := (opts{}).text(in); got != want {
+			t.Errorf("text(%s) = %s, want %s", in, got, want)
+		}
+		if got := (opts{full: true}).text(in); got != in {
+			t.Errorf("text(%s) with --full = %s", in, got)
+		}
+	}
+	dir, _ := newKernel(t)
+	makefile := "obj-$(CONFIG_A) += a.o\n"
+	for i := 1; i <= 7; i++ {
+		makefile += "obj-$(CONFIG_M" + string(rune('0'+i)) + ") += many.o\n"
+	}
+	for name, content := range map[string]string{"lib/Makefile": makefile, "lib/many.c": "int many;\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, code := capture(t, "--tree", dir, "files", "lib"); code != 0 || out != "lib/a.c\tCONFIG_A\nlib/many.c\t"+cut+"\n" {
+		t.Errorf("files = %q, %d", out, code)
+	}
+	if out, code := capture(t, "--tree", dir, "--full", "files", "lib"); code != 0 || out != "lib/a.c\tCONFIG_A\nlib/many.c\t"+seven+"\n" {
+		t.Errorf("files --full = %q, %d", out, code)
+	}
+	if out, code := capture(t, "--tree", dir, "--json", "files", "lib"); code != 0 || !strings.Contains(out, `"condition": "`+seven+`"`) {
+		t.Errorf("files --json = %q, %d; want the whole condition", out, code)
+	}
+	if out, code := capture(t, "--tree", dir, "--build", "x86_64", "cond", "lib/many.c"); code != 0 || out != "lib/many.c\tx86_64\tbuilt\t"+cut+"\ttrue\t"+cut+"\n" {
+		t.Errorf("cond = %q, %d", out, code)
+	}
+}
+
 func TestSymbolsConfig(t *testing.T) {
 	dir, _ := newKernel(t)
 	cfg := filepath.Join(t.TempDir(), ".config")

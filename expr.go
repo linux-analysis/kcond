@@ -453,7 +453,7 @@ func (e *Expr) String() string {
 	}
 	var b strings.Builder
 	b.Grow(e.size)
-	e.write(&b, false)
+	e.write(&b, false, 0)
 	s := b.String()
 	e.text.Store(&s)
 	return s
@@ -462,30 +462,45 @@ func (e *Expr) String() string {
 // Len is the length of e's String form, which it does not write.
 func (e *Expr) Len() int { return e.size }
 
+// Brief is the String form of e with each OR of more than limit
+// alternatives cut to the first limit-1 of them and the number of the
+// others: A || B || C || D || E || ... (9 more). Parse does not read it.
+func (e *Expr) Brief(limit int) string {
+	var b strings.Builder
+	e.write(&b, false, limit)
+	return b.String()
+}
+
 // write writes the String form of e, an AND or OR in parentheses as an
-// operand.
-func (e *Expr) write(b *strings.Builder, operand bool) {
+// operand, and with a positive limit a long OR cut short (see Brief).
+func (e *Expr) write(b *strings.Builder, operand bool, limit int) {
 	switch e.Op {
 	case OpConst, OpVar:
 		b.WriteString(e.leaf)
 		return
 	case OpNot:
 		b.WriteByte('!')
-		e.Args[0].write(b, true)
+		e.Args[0].write(b, true, limit)
 		return
 	}
-	sep := " && "
+	sep, args := " && ", e.Args
 	if e.Op == OpOr {
 		sep = " || "
+		if limit > 0 && len(args) > limit {
+			args = args[:limit-1]
+		}
 	}
 	if operand {
 		b.WriteByte('(')
 	}
-	for i, a := range e.Args {
+	for i, a := range args {
 		if i > 0 {
 			b.WriteString(sep)
 		}
-		a.write(b, true)
+		a.write(b, true, limit)
+	}
+	if more := len(e.Args) - len(args); more > 0 {
+		fmt.Fprintf(b, " || ... (%d more)", more)
 	}
 	if operand {
 		b.WriteByte(')')

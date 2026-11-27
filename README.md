@@ -108,7 +108,7 @@ bonding driver's `CONFIG_BONDING` decides, not the drivers that include
     8eb36164d1a6	generic	CONFIG_BONDING
       drivers/net/bonding/bond_main.c	built	CONFIG_BONDING	region true	arches x86,arm64,arm,powerpc,s390,riscv,loongarch
       drivers/net/bonding/bond_options.c	built	CONFIG_BONDING	region true	arches x86,arm64,arm,powerpc,s390,riscv,loongarch
-      include/net/bond_options.h	built	CONFIG_BONDING || (CONFIG_CHELSIO_T4 && CONFIG_ETHERNET && CONFIG_NET_VENDOR_CHELSIO) || ... || CONFIG_INFINIBAND	region true	arches x86,arm64,arm,powerpc,s390,riscv,loongarch
+      include/net/bond_options.h	built	CONFIG_BONDING || (CONFIG_CHELSIO_T4 && CONFIG_ETHERNET && CONFIG_NET_VENDOR_CHELSIO) || (CONFIG_ETHERNET && CONFIG_MLX5_CORE && CONFIG_NET_VENDOR_MELLANOX) || (CONFIG_ETHERNET && CONFIG_MLXSW_CORE && CONFIG_MLXSW_SPECTRUM && CONFIG_NET_VENDOR_MELLANOX) || CONFIG_INFINIBAND	region true	arches x86,arm64,arm,powerpc,s390,riscv,loongarch
     $ kcond diff v6.12.1..v6.12.2 --config .config | grep -v '^ ' | grep -w applies
     78de864e8af3649b03f905e206e6f06f3aa4c006	applies	true
     cfe3e04e9a5704aac92aaa2b45706850d96af0b9	applies	true
@@ -245,6 +245,10 @@ option a `.config` does not list is off. `-q` prints nothing and makes
 the exit status the answer, 0 when every condition or commit applies and
 1 otherwise, so a script can ask `kcond eval -q --config .config
 CONFIG_BONDING`; errors exit 2. Every command prints JSON with `--json`.
+As text, an OR of more than six alternatives is cut short after its
+first five, `CONFIG_A || CONFIG_B || CONFIG_C || CONFIG_D || CONFIG_E ||
+... (9 more)`, as the condition of a header names every driver that
+includes it; `--full` prints it whole, as JSON always has it.
 
 ## Library
 
