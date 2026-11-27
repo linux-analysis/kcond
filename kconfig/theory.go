@@ -352,6 +352,24 @@ func (th Theory) Plain(e *kcond.Expr) *kcond.Expr {
 	})))
 }
 
+// Live is e without the alternatives of its ORs that no configuration of
+// the build makes true (see Possible), as the drivers of another
+// architecture's hardware are in the condition of a header they include.
+// shortcut: an alternative is tested on its own, so one that only the
+// terms ANDed around it rule out stays; test it with them if those matter.
+func (th Theory) Live(e *kcond.Expr) *kcond.Expr {
+	if e == nil || e.Op == kcond.OpVar || e.Op == kcond.OpConst {
+		return e
+	}
+	args := make([]*kcond.Expr, 0, len(e.Args))
+	for _, a := range e.Args {
+		if e.Op != kcond.OpOr || th.Possible(a) != kcond.False {
+			args = append(args, th.Live(a))
+		}
+	}
+	return rebuild(e, args)
+}
+
 // shorten drops from an OR a term that holds only with another term of
 // the OR: Kconfig lets an option be on only with the options it depends on
 // or selects, so CONFIG_JFFS2_FS || CONFIG_MTD is CONFIG_MTD, and so is

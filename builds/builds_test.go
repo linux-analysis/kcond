@@ -552,6 +552,29 @@ func TestBuildPlain(t *testing.T) {
 	}
 }
 
+// A file's condition loses the alternatives the build's Kconfig never
+// allows: on x86 MSM needs COMPILE_TEST, and the bool WIFI_LEDS is never m.
+func TestListed(t *testing.T) {
+	b, ok := NewSession(archTree(), nil, nil).Build("x86_64")
+	if !ok || b.Values == nil {
+		t.Fatalf("x86_64 build: %v", b.Err)
+	}
+	for in, want := range map[string]string{
+		"CONFIG_MSM || CONFIG_NEW":                        "CONFIG_NEW",
+		"CONFIG_NEW && (CONFIG_MSM || CONFIG_WIFI_USB)":   "CONFIG_NEW && CONFIG_WIFI_USB",
+		"(CONFIG_MSM && CONFIG_NEW) || CONFIG_WIFI_USB":   "CONFIG_WIFI_USB",
+		"CONFIG_NEW || CONFIG_WIFI_LEDS=m":                "CONFIG_NEW",
+		"!(CONFIG_MSM || CONFIG_NEW)":                     "!CONFIG_NEW",
+		"CONFIG_MSM || (CONFIG_MSM && CONFIG_NEW)":        "false",
+		"CONFIG_NEW || CONFIG_WIFI_USB":                   "CONFIG_NEW || CONFIG_WIFI_USB",
+		`CONFIG_NEW || ("defined(X)" && CONFIG_WIFI_USB)`: `("defined(X)" && CONFIG_WIFI_USB) || CONFIG_NEW`,
+	} {
+		if got := b.Listed(p(t, in)).String(); got != want {
+			t.Errorf("Listed(%s) = %s, want %s", in, got, want)
+		}
+	}
+}
+
 // A build reads its Kconfig beside its crawl, for Build.Plain.
 func TestBuildValues(t *testing.T) {
 	if sp, ok := specOf(archTree(), kernel.X86_64Build); !ok {

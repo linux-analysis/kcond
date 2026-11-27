@@ -237,12 +237,16 @@ func (b Build) Eval(f kernel.File, region *kcond.Expr) FileCond {
 // Listed is the condition under which b builds a file its Makefiles list
 // under e, written plainly (see Plain): false when b's Kconfig never lets e
 // hold (see kconfig.Theory.Possible), as for a driver of another arch's
-// hardware, COMPILE_TEST being off (see KconfigOptions).
+// hardware, COMPILE_TEST being off (see KconfigOptions), and without the
+// alternatives it never lets hold (see kconfig.Theory.Live), as such
+// drivers are among the files including a header.
 func (b Build) Listed(e *kcond.Expr) *kcond.Expr {
 	if b.Possible(e) == kcond.False {
 		return kcond.Const(false)
 	}
-	return b.Plain(e)
+	// Plain first: it reads the gates of e, which a dropped alternative
+	// would hide.
+	return b.Live(b.Plain(e))
 }
 
 // term is the condition under which b builds the changed lines of a file,
